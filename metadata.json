@@ -1,0 +1,6 @@
+{
+  "name": "Shree Manjunath Store",
+  "description": "Offline-ready credit ledger for Shree Manjunath Provision Store (Yathesh Kumar BH).",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

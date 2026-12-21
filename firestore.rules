@@ -1,0 +1,164 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidPaise(value) {
+      return value is int && value >= 0 && value <= 100000000000;
+    }
+
+    function isValidShopProfile(data) {
+      return data.shopName is string && data.shopName.size() >= 1 && data.shopName.size() <= 80 &&
+             data.upiId is string && data.upiId.size() <= 100 &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidCustomer(data) {
+      return data.name is string && data.name.size() >= 1 && data.name.size() <= 100 &&
+             data.phone is string && data.phone.size() <= 20 &&
+             data.place is string && data.place.size() <= 80 &&
+             isValidPaise(data.creditLimit) &&
+             isValidPaise(data.openingDue) &&
+             isValidPaise(data.totalCredit) &&
+             isValidPaise(data.totalPaid) &&
+             (!('lastPaymentAt' in data) || data.lastPaymentAt == null ||
+               (data.lastPaymentAt is timestamp && data.lastPaymentAt <= request.time + duration.value(1, 'd'))) &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.archived is bool;
+    }
+
+    function isValidEntryItem(item) {
+      return item is map &&
+             item.keys().hasAll(['name', 'quantity', 'price']) &&
+             item.keys().hasOnly(['name', 'quantity', 'price']) &&
+             item.name is string && item.name.size() >= 1 && item.name.size() <= 100 &&
+             item.quantity is string && item.quantity.size() <= 40 &&
+             item.price is int && item.price >= 0 && item.price <= 100000000000;
+    }
+
+    function isValidEntry(data) {
+      return data.customerId is string && isValidId(data.customerId) &&
+             data.type in ['credit', 'payment'] &&
+             data.amount is int && data.amount > 0 && data.amount <= 100000000000 &&
+             data.items is list && data.items.size() <= 50 &&
+             (data.items.size() == 0 || isValidEntryItem(data.items[0])) &&
+             data.method in ['cash', 'upi', ''] &&
+             ((data.type == 'payment' && data.method in ['cash', 'upi']) ||
+               (data.type == 'credit' && data.method == '')) &&
+             data.note is string && data.note.size() <= 300 &&
+             data.date is timestamp && data.date <= request.time + duration.value(1, 'd') &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.cancelled is bool;
+    }
+
+    match /users/{userId} {
+      allow get: if isOwner(userId) && isValidId(userId);
+      allow list: if false;
+
+      allow create: if isOwner(userId) &&
+                       isValidId(userId) &&
+                       incoming().keys().hasAll(['shopName', 'upiId', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['shopName', 'upiId', 'createdAt', 'updatedAt']) &&
+                       isValidShopProfile(incoming());
+
+      allow update: if isOwner(userId) &&
+                       isValidId(userId) &&
+                       isValidShopProfile(incoming()) &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['shopName', 'upiId', 'updatedAt']);
+
+      allow delete: if false;
+
+      match /customers/{customerId} {
+        allow get: if isOwner(userId) && isValidId(customerId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(customerId) &&
+                         incoming().keys().hasAll([
+                           'name', 'phone', 'place', 'creditLimit', 'openingDue',
+                           'totalCredit', 'totalPaid', 'createdAt', 'archived'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'name', 'phone', 'place', 'creditLimit', 'openingDue',
+                           'totalCredit', 'totalPaid', 'lastPaymentAt', 'createdAt', 'archived'
+                         ]) &&
+                         incoming().totalCredit == 0 &&
+                         incoming().totalPaid == 0 &&
+                         incoming().archived == false &&
+                         isValidCustomer(incoming());
+
+        allow update: if isOwner(userId) &&
+                         isValidId(customerId) &&
+                         isValidCustomer(incoming()) &&
+                         incoming().createdAt == existing().createdAt && (
+                           // Action: update ledger totals via atomic writeBatch
+                           incoming().diff(existing()).affectedKeys().hasOnly(['totalCredit', 'totalPaid', 'lastPaymentAt']) ||
+                           // Action: edit customer profile details
+                           incoming().diff(existing()).affectedKeys().hasOnly(['name', 'phone', 'place', 'creditLimit', 'openingDue']) ||
+                           // Action: hide customer (only when due is zero) or restore customer
+                           (incoming().diff(existing()).affectedKeys().hasOnly(['archived']) &&
+                             (incoming().archived == false ||
+                               (incoming().openingDue + incoming().totalCredit - incoming().totalPaid) == 0))
+                         );
+
+        allow delete: if false;
+      }
+
+      match /entries/{entryId} {
+        allow get: if isOwner(userId) && isValidId(entryId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(entryId) &&
+                         incoming().keys().hasAll([
+                           'customerId', 'type', 'amount', 'items', 'method',
+                           'note', 'date', 'createdAt', 'cancelled'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'customerId', 'type', 'amount', 'items', 'method',
+                           'note', 'date', 'createdAt', 'cancelled'
+                         ]) &&
+                         incoming().cancelled == false &&
+                         isValidEntry(incoming()) &&
+                         existsAfter(/databases/$(database)/documents/users/$(userId)/customers/$(incoming().customerId));
+
+        // Entries are never edited in place or deleted; editing cancels the old entry and creates a new one.
+        allow update: if isOwner(userId) &&
+                         isValidId(entryId) &&
+                         isValidEntry(incoming()) &&
+                         existing().cancelled == false &&
+                         incoming().cancelled == true &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['cancelled']);
+
+        allow delete: if false;
+      }
+    }
+  }
+}

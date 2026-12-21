@@ -1,0 +1,162 @@
+{
+  "entities": {
+    "ShopProfile": {
+      "title": "ShopProfile",
+      "description": "Shopkeeper profile settings scoped to authenticated owner UID.",
+      "type": "object",
+      "properties": {
+        "shopName": {
+          "type": "string",
+          "description": "Name of the village grocery shop (1-80 characters)."
+        },
+        "upiId": {
+          "type": "string",
+          "description": "UPI payment ID included in WhatsApp reminders (0-100 characters)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Creation timestamp written with FieldValue.serverTimestamp()."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Last updated timestamp written with FieldValue.serverTimestamp()."
+        }
+      },
+      "required": ["shopName", "upiId", "createdAt", "updatedAt"]
+    },
+    "Customer": {
+      "title": "Customer",
+      "description": "A grocery shop customer whose credit balance is tracked in whole paise.",
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "description": "Customer full name (1-100 characters)."
+        },
+        "phone": {
+          "type": "string",
+          "description": "Customer phone number (0-20 characters)."
+        },
+        "place": {
+          "type": "string",
+          "description": "Village or locality (0-80 characters)."
+        },
+        "creditLimit": {
+          "type": "integer",
+          "description": "Optional warning threshold in whole paise (0 means no limit)."
+        },
+        "openingDue": {
+          "type": "integer",
+          "description": "Old due brought forward from paper notebook in whole paise."
+        },
+        "totalCredit": {
+          "type": "integer",
+          "description": "Cumulative active credit entries in whole paise."
+        },
+        "totalPaid": {
+          "type": "integer",
+          "description": "Cumulative active payment entries in whole paise."
+        },
+        "lastPaymentAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Date of most recent active payment, omitted when no active payment exists."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Creation timestamp written with FieldValue.serverTimestamp()."
+        },
+        "archived": {
+          "type": "boolean",
+          "description": "Whether the customer is hidden (allowed only when due is zero)."
+        }
+      },
+      "required": [
+        "name",
+        "phone",
+        "place",
+        "creditLimit",
+        "openingDue",
+        "totalCredit",
+        "totalPaid",
+        "createdAt",
+        "archived"
+      ]
+    },
+    "LedgerEntry": {
+      "title": "LedgerEntry",
+      "description": "Immutable credit or payment transaction record in whole paise. Never deleted; cancelled entries remain struck through.",
+      "type": "object",
+      "properties": {
+        "customerId": {
+          "type": "string",
+          "description": "ID of the customer document under the same user."
+        },
+        "type": {
+          "type": "string",
+          "enum": ["credit", "payment"],
+          "description": "Entry type: credit given or payment received."
+        },
+        "amount": {
+          "type": "integer",
+          "description": "Positive transaction amount in whole paise."
+        },
+        "items": {
+          "type": "array",
+          "description": "Optional itemized grocery lines [{name, quantity, price in paise}], max 50 items."
+        },
+        "method": {
+          "type": "string",
+          "enum": ["cash", "upi", ""],
+          "description": "Payment method for payment entries (cash or upi); empty string for credit."
+        },
+        "note": {
+          "type": "string",
+          "description": "Optional note (0-300 characters)."
+        },
+        "date": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Transaction date (supports past dates for old notebook records)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp written with FieldValue.serverTimestamp()."
+        },
+        "cancelled": {
+          "type": "boolean",
+          "description": "True if this entry was cancelled or replaced by an edit."
+        }
+      },
+      "required": [
+        "customerId",
+        "type",
+        "amount",
+        "items",
+        "method",
+        "note",
+        "date",
+        "createdAt",
+        "cancelled"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": "ShopProfile",
+      "description": "Shop settings document owned by the signed-in shopkeeper."
+    },
+    "/users/{userId}/customers/{customerId}": {
+      "schema": "Customer",
+      "description": "Customers managed by the signed-in shopkeeper."
+    },
+    "/users/{userId}/entries/{entryId}": {
+      "schema": "LedgerEntry",
+      "description": "Credit and payment entries recorded by the signed-in shopkeeper."
+    }
+  }
+}
